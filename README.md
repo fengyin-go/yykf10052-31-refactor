@@ -77,3 +77,19 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 签名登记事务入口
+
+签名请求登记与批量签章续办收拢到同一个事务内核 `app/services/signing.py`，
+共用必填校验、额度读取（先追加草稿再读额度，并快照当时余额）和专项处理边界
+（钩子失败整体回滚、不留草稿），并在同事务写入事务核对记录 `ledger`：
+
+- `POST /api/signing/register`：统一签名登记入口；带「批次编号/成员」即为批量续交。
+- `POST /api/signing/batch/submit`：用原批次号续交成员，成功状态同步到批量签章待办，
+  同一笔重放不会把已成功登记的结果写第二次。
+- `POST /api/signing/batch/withdraw`：批次负责人撤回成员，撤回后该成员不参与重放。
+- `GET /api/signing/batch/{批次编号}/reconcile`：回包中断后按核对记录辨明
+  实际写成、已撤回与因缺字段退回的成员，并保留各成员登记时的额度依据。
+
+旧的 `/api/request`、`/api/limit` 资源入口仍走原字段、原返回语义与草稿口径；
+缺必填值时仍返回 `{ ok: false, message: "缺少必填字段：…" }` 且列表不新增记录。

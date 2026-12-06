@@ -1,20 +1,11 @@
-"""签名请求领域服务：字段、状态和动作来自业务配置，数据处理骨架由基类复用。"""
+"""签名请求领域服务：登记事务统一委托签名内核，字段、状态和返回口径保持原样。"""
 from __future__ import annotations
 
 from app.services.base import BaseModuleService
+from app.services.signing import SigningHookError, register_signing
 
 
 class RequestService(BaseModuleService):
-    def after_create(self, entry):
-        from app.store import store
-        cid = entry.get("签名类型", "")
-        for row in store.rows("revoke"):
-            if row.get("证书编号") == cid:
-                entry["abnormal"] = True; entry["附注"] = "证书已吊销"; return
-        for row in store.rows("limit"):
-            rem = int(row.get("日剩余量", "0"))
-            if rem <= 0: entry["abnormal"] = True; entry["附注"] = "日配额用完"; return
-            row["日剩余量"] = str(rem - 1)
     MODULE = "request"
     ENTITY = "签名请求"
     OPERATION_TERM = "请求确认"
@@ -24,3 +15,16 @@ class RequestService(BaseModuleService):
     STATUS_ORDER = ["草稿", "待确认", "已确认", "已撤回"]
     ACTION_RULES = {"请求确认": "已确认", "提交确认": "待确认", "撤回记录": "已撤回"}
     NEGATIVE_ACTIONS = ["撤回记录"]
+
+    def create_entry(self, values):
+        """旧签名登记入口：经统一事务内核登记，返回 (entry, missing) 口径不变。"""
+        try:
+            entry, missing, _ = register_signing(
+                values,
+                list_fields=self.LIST_FIELDS,
+                required_fields=self.REQUIRED_FIELDS,
+                status_order=self.STATUS_ORDER,
+            )
+        except SigningHookError:
+            raise
+        return entry, missing
